@@ -1347,12 +1347,12 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     [UIView animateWithDuration:0.18 animations:^{ overlay.alpha = 1.0; }];
 }
 
-- (void)performBackup {
+- (void)performBackupIncludingDownloads:(BOOL)includeDownloads {
     if (_backupRunning) return;
     _backupRunning = YES;
     [self setBackupProgressVisible:YES message:YTKACELocalized(@"Preparing Backup...")];
     __weak YTKACEOptionsController *weakSelf = self;
-    [YTKACEBackupManager createBackupWithCompletion:^(NSURL *URL, NSError *error) {
+    [YTKACEBackupManager createBackupIncludingDownloads:includeDownloads completion:^(NSURL *URL, NSError *error) {
         YTKACEOptionsController *controller = weakSelf;
         if (controller == nil) return;
         controller->_backupRunning = NO;
@@ -1376,19 +1376,14 @@ didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
 - (void)beginBackup {
     if (_backupRunning) return;
     __weak YTKACEOptionsController *weakSelf = self;
-    BOOL shown = YTKACEShowYouTubeConfirmation(
-        @"YTKACE",
-        YTKACELocalized(@"Do you want to create a backup?"),
-        YTKACELocalized(@"Create"),
-        ^{
+    YTKACEPresentChoiceMenu(self, self.view, YTKACELocalized(@"Create Backup"),
+        @[YTKACELocalized(@"Everything"), YTKACELocalized(@"Settings Only")],
+        @[@"Everything", @"Settings"],
+        @"YTKACEBackupType", 0, ^(NSUInteger index) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf performBackup];
+                [weakSelf performBackupIncludingDownloads:index == 0];
             });
-        }
-    );
-    if (!shown) {
-        YTKACEShowNotice(YTKACELocalized(@"Backup confirmation unavailable"));
-    }
+        });
 }
 
 - (void)beginRestore {
@@ -1481,7 +1476,8 @@ static NSArray *YTKACEFilterDeviceRows(NSArray *sections) {
         [hiddenKeys addObjectsFromArray:@[
             @"YTKACE.Preference.Tabs.DuoNativeBar",
             @"YTKACE.Preference.Player.DuoDeskSplit",
-            @"YTKACE.Preference.Player.DuoStatusBarHidden"
+            @"YTKACE.Preference.Player.DuoStatusBarHidden",
+            @"YTKACE.Preference.Player.AutoFullscreenDuoOpenOnly"
         ]];
     }
     if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone) {
@@ -1809,6 +1805,9 @@ static NSDictionary *YTKACEPlayerDefinition(void) {
             YTKACEToggleDetail(@"Auto Fullscreen",
                                @"Videos open in fullscreen.",
                                @"YTKACE.Preference.Player.AutoFullscreen"),
+            YTKACEToggleDetail(@"Auto Fullscreen Only When Open",
+                               @"On the iPhone Duo, keep videos upright while it's closed.",
+                               @"YTKACE.Preference.Player.AutoFullscreenDuoOpenOnly"),
             YTKACEPickerDetail(@"Charging Port in Fullscreen",
                                @"Keep landscape fullscreen on one side.",
                                YTKACEFullscreenOrientationKey,
@@ -1818,6 +1817,9 @@ static NSDictionary *YTKACEPlayerDefinition(void) {
             YTKACEToggleDetail(@"Avoid Notch Cutoff",
                                @"Don't let the notch or Dynamic Island cover wide videos in fullscreen.",
                                @"YTKACE.Preference.Player.NotchSafeVideo"),
+            YTKACEToggleDetail(@"Disable Ambient Mode",
+                               @"Remove the colored glow around videos.",
+                               @"YTKACE.Preference.Player.AmbientDisabled"),
             YTKACEToggleDetail(@"Exit Fullscreen at End",
                                @"Leave fullscreen when a video ends.",
                                @"YTKACE.Preference.Player.ExitFullscreenAtEnd"),
@@ -1843,6 +1845,8 @@ static NSDictionary *YTKACEPlayerDefinition(void) {
                                @"YTKACE.Preference.Overlay.AlwaysShowControls"),
             YTKACEToggle(@"Keep Play Button Visible", @"YTKACE.Preference.Overlay.AlwaysShowPlayPause", @"", @""),
             YTKACEToggle(@"Keep Progress Bar Visible", @"YTKACE.Preference.Overlay.ProgressAlwaysVisible", @"", @""),
+            YTKACEToggleDetail(@"Show End Time", @"Show when the video will end next to its length.",
+                               @"YTKACE.Preference.Overlay.EndTimeShown"),
             YTKACEToggleDetail(@"Remove Player Dimming",
                                @"Stop the video from darkening when the controls show.",
                                @"YTKACE.Preference.Overlay.DimmingRemoved"),
@@ -1931,7 +1935,9 @@ static NSDictionary *YTKACEQualityDefinition(void) {
             YTKACEPicker(@"AirPlay on Mobile Data", @"YTKACE.Preference.Playback.AirPlayCellularQuality",
                          overrideQualities, overrideValues, 0, @"", @""),
             YTKACEPicker(@"Low Power Mode", @"YTKACE.Preference.Playback.LowPowerQuality",
-                         overrideQualities, overrideValues, 0, @"", @"")
+                         overrideQualities, overrideValues, 0, @"", @""),
+            YTKACEToggleDetail(@"Fix AirPlay on Roku", @"Fixes AirPlay stuck loading on Roku.",
+                               @"YTKACE.Preference.Playback.AirPlayRokuFix")
         ],
         @[
             YTKACEToggleDetail(@"Classic Quality Menu", @"Show the full resolution list instead of YouTube's simple menu.",
@@ -1964,7 +1970,17 @@ static NSDictionary *YTKACECaptionsDefinition(void) {
                          @[@"", @"en", @"es", @"pt", @"fr", @"de", @"it",
                            @"nl", @"pl", @"tr", @"ru", @"ar", @"hi", @"id",
                            @"vi", @"th", @"ja", @"ko", @"zh"],
-                         0)
+                         0),
+            YTKACEToggleDetail(@"Captions on AirPlay",
+                               @"Show captions on the TV during AirPlay.",
+                               @"YTKACE.Preference.Playback.AirPlayCaptions"),
+            YTKACEPickerDetail(@"AirPlay Caption Position",
+                               @"Where captions sit on the TV. Applies to the next video.",
+                               @"YTKACE.Preference.Playback.AirPlayCaptionPosition",
+                               @[@"Bottom", @"Raised", @"Top"], @[@0, @1, @2], 0),
+            YTKACEToggleDetail(@"Hide Speaker Markers on AirPlay",
+                               @"Removes the >> that auto captions put where the speaker changes.",
+                               @"YTKACE.Preference.Playback.AirPlayHideSpeakerMarkers")
         ],
         @[
             YTKACEToggleDetail(@"Transcript Button",
@@ -2003,7 +2019,9 @@ static NSDictionary *YTKACEFeedDefinition(void) {
                                @"Switches the tabbed Home redesign some accounts get back to the normal layout.",
                                @"YTKACE.Preference.Feed.HomeTabsHidden"),
             YTKACEToggleDetail(@"Remove Filter Chips", @"Hide the filter chips at the top of Home and Subscriptions.",
-                               @"YTKACE.Preference.Navigation.TopicsHidden")
+                               @"YTKACE.Preference.Navigation.TopicsHidden"),
+            YTKACEToggleDetail(@"Stop Feed Previews", @"Don't play videos in the feed when you scroll or rest a finger on them.",
+                               @"YTKACE.Preference.Feed.InlinePlaybackDisabled")
         ],
         @[
             YTKACEToggle(@"Remove Shorts Shelves", @"YTKACE.Preference.Shorts.FeedHidden", @"", @""),
@@ -2025,6 +2043,9 @@ static NSDictionary *YTKACEFeedDefinition(void) {
             YTKACEToggleDetail(@"Remove Community Posts",
                                @"Removes community posts from the feed.",
                                @"YTKACE.Preference.Feed.CommunityPostsHidden"),
+            YTKACEToggleDetail(@"Keep Posts on Channels",
+                @"Still show posts on channel pages when posts are removed.",
+                @"YTKACE.Preference.Feed.ChannelPostsKept"),
             YTKACEToggleDetail(@"Remove AI Summaries",
                                @"Hide the AI summary under videos in Home, search and suggestions.",
                                @"YTKACE.Preference.Feed.AISummariesHidden"),
@@ -2139,6 +2160,8 @@ static NSDictionary *YTKACETopBarDefinition(void) {
             YTKACEToggle(@"Remove Notifications Button", @"YTKACE.Preference.Navigation.NotificationsHidden", @"", @""),
             YTKACEToggle(@"Remove Messages Button", @"YTKACE.Preference.Navigation.MessagesHidden", @"", @""),
             YTKACEToggle(@"Remove Search Button", @"YTKACE.Preference.Navigation.SearchHidden", @"", @""),
+            YTKACEToggleDetail(@"Hold Search to Open Link", @"Hold the search button to open a copied YouTube link.",
+                               @"YTKACE.Preference.Navigation.HoldSearchOpenLink"),
             YTKACEToggle(@"Remove Account Button", @"YTKACE.Preference.Navigation.AccountHidden", @"", @""),
             YTKACEToggle(@"Remove Cast Button", @"YTKACE.Preference.Navigation.CastHidden", @"", @""),
             YTKACEToggleDetail(@"Confirm Before Casting", @"Ask before opening the Cast menu.",
@@ -2424,6 +2447,10 @@ static NSDictionary *YTKACEGestureOptionsDefinition(void) {
                 @"YTKACE.Preference.Gestures.SwipeSeekRange",
                 @[@"30 Seconds", @"1 Minute", @"90 Seconds", @"3 Minutes", @"5 Minutes", @"Whole Video"],
                 @[@30, @60, @90, @180, @300, @0], 2),
+            YTKACEPickerDetail(@"Whole Video Limit", @"With Whole Video, long videos seek at most this far per swipe.",
+                @"YTKACE.Preference.Gestures.SwipeSeekWholeLimit",
+                @[@"Off", @"3 Minutes", @"5 Minutes", @"10 Minutes", @"20 Minutes"],
+                @[@0, @180, @300, @600, @1200], 0),
             YTKACEToggleDetail(@"Two-Finger Tap to Pause",
                                @"Tap the video with two fingers to pause or play.",
                                @"YTKACE.Preference.Gestures.TwoFingerTap")
@@ -2510,6 +2537,8 @@ NSArray<NSDictionary *> *YTKACEAllPageDefinitions(void) {
             YTKACEWithFooter(YTKACEToggle(@"iPhone Duo System Tab Bar", @"YTKACE.Preference.Tabs.DuoNativeBar", @"", @""),
                              @"Shows the tabs in the iPhone Duo's own tab bar: the vertical bar, which expands with labels when held, or the floating bar at the bottom when unfolded upright."),
             YTKACEToggle(@"Hide Tab Labels", @"YTKACE.Preference.Tabs.LabelsHidden", @"", @""),
+            YTKACEToggleDetail(@"Hide Tab Dots", @"Hide the red dot on tabs with new content.",
+                               @"YTKACE.Preference.Tabs.DotsHidden"),
             YTKACEToggle(@"Don't Open App in Shorts", @"YTKACE.Preference.Shorts.PreventAutoOpen", @"", @""),
             YTKACEPicker(@"Frosted Tab Bar", @"YTKACE.Preference.Tabs.Frosted",
                          @[@"Default", @"On", @"Off"], @[@0, @1, @2], 0, @"", @""),
