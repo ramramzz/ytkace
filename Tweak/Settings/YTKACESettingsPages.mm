@@ -1999,6 +1999,7 @@ static NSDictionary *YTKACEWatchPageDefinition(void) {
                                @"YTKACE.Preference.Overlay.CommentsHidden"),
             YTKACEToggle(@"Remove Comment Preview", @"YTKACE.Preference.Overlay.CommentPreviewsHidden", @"", @""),
             YTKACEToggle(@"Remove Comment Guidelines", @"YTKACE.Preference.Overlay.CommentGuidelinesHidden", @"", @""),
+            YTKACEToggle(@"Remove Comment GIFs", @"YTKACE.Preference.Overlay.CommentGIFsHidden", @"", @""),
             YTKACEToggle(@"Remove Paid Promotion Label", @"YTKACE.Preference.Overlay.PaidPromotionHidden", @"", @""),
             YTKACEToggleDetail(@"Remove Products", @"Hide shopping and product tags in videos, Shorts and feeds.",
                                @"YTKACE.Preference.Overlay.ProductsHidden")
@@ -2146,7 +2147,10 @@ static NSDictionary *YTKACEShortsOptionsDefinition(void) {
             YTKACEToggle(@"Remove Share", @"YTKACE.Preference.Shorts.ShareHidden", @"", @""),
             YTKACEToggle(@"Remove Save", @"YTKACE.Preference.Shorts.SaveHidden", @"", @""),
             YTKACEToggle(@"Remove Remix", @"YTKACE.Preference.Shorts.RemixHidden", @"", @""),
-            YTKACEToggle(@"Remove Sound Button", @"YTKACE.Preference.Shorts.SoundHidden", @"", @"")
+            YTKACEToggle(@"Remove Sound Button", @"YTKACE.Preference.Shorts.SoundHidden", @"", @""),
+            YTKACEToggle(@"Remove Ask", @"YTKACE.Preference.Shorts.AskHidden", @"", @""),
+            YTKACEToggleDetail(@"Remove Lens", @"Hide the Lens button that shows when you pause a Short.",
+                               @"YTKACE.Preference.Shorts.LensHidden")
         ]
     ], @[YTKACELocalized(@"PLAYBACK"), YTKACELocalized(@"SCREEN TIME"), YTKACELocalized(@"HIDE FROM SHORTS")]);
 }
@@ -2216,6 +2220,8 @@ static NSDictionary *YTKACEGeneralDefinition(void) {
                                 0.0, 80.0, 5.0, 0.0),
             YTKACEToggleDetail(@"Skip Launch Animation", @"Starts YouTube faster.",
                                @"YTKACE.Preference.Appearance.LaunchAnimationDisabled"),
+            YTKACEToggleDetail(@"Classic Font", @"Turns off YouTube's new title font.",
+                               @"YTKACE.Preference.Appearance.ClassicFont"),
             YTKACEPickerDetail(@"Device Layout",
                 @"Force the iPhone or iPad layout instead of following the device.",
                 @"YTKACE.Preference.App.LayoutIdiom",
@@ -2404,14 +2410,18 @@ static NSDictionary *YTKACEDownloadsDefinition(void) {
 }
 
 static NSDictionary *YTKACEGestureOptionsDefinition(void) {
-    NSArray *actionTitles = @[@"None", @"Brightness", @"Volume", @"Brightness + Volume"];
-    NSArray *actionValues = @[@0, @1, @2, @3];
+    NSArray *actionTitles = @[@"None", @"Brightness", @"Volume", @"Brightness + Volume", @"YouTube Volume Boost"];
+    NSArray *actionValues = @[@0, @1, @2, @3, @5];
     return YTKACEPageDefinition(@"gestures", @"Gestures", @[
         @[
             YTKACEPicker(@"Left Side", @"YTKACE.Preference.Gestures.LeftAction",
                          actionTitles, actionValues, 0, @"", @""),
             YTKACEPicker(@"Right Side", @"YTKACE.Preference.Gestures.RightAction",
                          actionTitles, actionValues, 0, @"", @""),
+            YTKACEPickerDetail(@"YouTube Volume Boost Max",
+                               @"YouTube Volume Boost only changes YouTube, not the phone.",
+                               @"YTKACE.Preference.Gestures.YouTubeVolumeMax",
+                               @[@"100%", @"200%", @"400%", @"800%"], @[@1, @2, @4, @8], 2),
             YTKACEPercentSlider(@"Edge Width",
                                 @"YTKACE.Preference.Gestures.ActivationArea",
                                 10.0, 50.0, 5.0, 20.0),
