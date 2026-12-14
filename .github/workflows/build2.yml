@@ -22,6 +22,11 @@ on:
         description: Direct link to a decrypted YouTube IPA (Dropbox, GitHub release asset API URL, any direct download)
         required: true
         type: string
+      ytkace_ref:
+        description: "YTKACE version: tag or branch, e.g. v1.2.2 or main (empty = latest tag)"
+        default: ""
+        required: false
+        type: string
       extras:
         description: "Inject the extra tweaks below (untick for a plain YTKACE IPA)"
         default: true
@@ -114,13 +119,32 @@ jobs:
       ipa: ${{ steps.inject.outputs.ipa }}
       youtube_version: ${{ steps.check.outputs.youtube_version }}
       run_extras: ${{ steps.plan.outputs.run_extras }}
+      ytkace_ref: ${{ steps.ytkace_ref.outputs.ref }}
     env:
       # Same layout and cache key as the repo's own Deb workflow, so both share
       # one cached Theos + toolchain + SDK.
       THEOS: ${{ github.workspace }}/.theos
       CI: true
     steps:
+      # Build from upstream, not from the repo this workflow lives in (a fork goes stale).
+      - name: Pick YTKACE version
+        id: ytkace_ref
+        env:
+          REQUESTED: ${{ inputs.ytkace_ref }}
+        run: |
+          ref="$REQUESTED"
+          if [ -z "$ref" ]; then
+            tags="$(git ls-remote --tags --refs --sort=-v:refname https://github.com/itzzace/ytkace 'v*')"
+            ref="$(awk -F'refs/tags/' 'NR==1 {print $2}' <<< "$tags")"
+          fi
+          if [ -z "$ref" ]; then echo "::error::Could not find a YTKACE tag"; exit 1; fi
+          echo "Building YTKACE $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v6
+        with:
+          repository: itzzace/ytkace
+          ref: ${{ steps.ytkace_ref.outputs.ref }}
 
       # Decide up front whether job 2 will run.
       - name: Plan
@@ -309,6 +333,8 @@ jobs:
       # Only Tools/ is needed (for the final check).
       - uses: actions/checkout@v6
         with:
+          repository: itzzace/ytkace
+          ref: ${{ needs.ytkace.outputs.ytkace_ref }}
           sparse-checkout: Tools
 
       - uses: actions/download-artifact@v8
