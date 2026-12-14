@@ -2601,23 +2601,6 @@ static NSArray *YTKACEMixFilteredFeedSections(NSArray *sections) {
     return kept;
 }
 
-// A section holding many results (search) with a Shorts shelf among them:
-// remove just the Shorts entries. Returns NO when the whole section should go.
-static BOOL YTKACEDropShortsEntries(id section) {
-    id contents = YTKACEFastChildSel(section, YTKACESelContentsArray);
-    if (![contents isKindOfClass:NSMutableArray.class] || [contents count] < 2) return NO;
-    NSMutableIndexSet *drop = [NSMutableIndexSet indexSet];
-    [(NSArray *)contents enumerateObjectsUsingBlock:^(id entry, NSUInteger index, __unused BOOL *stop) {
-        if (YTKACEFeedKindForSection(entry, YTKACEFeedKindShorts) & YTKACEFeedKindShorts) [drop addIndex:index];
-    }];
-    if (drop.count == [contents count]) return NO;
-    if (drop.count == 0) return YES;
-    [(NSMutableArray *)contents removeObjectsAtIndexes:drop];
-    YTKACEDebugLog(@"feed", @"removed %lu shorts of %lu in one section", (unsigned long)drop.count,
-                   (unsigned long)([contents count] + drop.count));
-    return YES;
-}
-
 static NSArray *YTKACEFilteredFeedSections(id receiver, NSArray *sections) {
     YTKACEFeedEnsureFlagObserver();
     NSArray *adFiltered = YTKACEMixFilteredFeedSections(
@@ -2676,10 +2659,24 @@ static NSArray *YTKACEFilteredFeedSections(id receiver, NSArray *sections) {
         if ((hideAIBlock || hideAIWarn) && YTKACESectionIsAIChannel(receiver, section, hideAIBlock, hideAIWarn)) {
             continue;
         }
-        if (hideShorts && (kind & YTKACEFeedKindShorts) && YTKACEDropShortsEntries(section)) {
-            // Search puts every result in one section; only its Shorts were removed.
-            [filtered addObject:section];
-            continue;
+        if (kind != 0) {
+            NSArray *contents = YTKACEFastContents(section);
+            NSUInteger contentCount = contents.count;
+            if (contentCount > 1) {
+                if (![contents isKindOfClass:NSMutableArray.class]) {
+                    [filtered addObject:section];
+                    continue;
+                }
+                NSMutableIndexSet *drop = [NSMutableIndexSet indexSet];
+                for (NSUInteger i = 0; i < contentCount; i++) {
+                    if (YTKACEFeedKindForSection(contents[i], wanted) != 0) [drop addIndex:i];
+                }
+                if (drop.count != contentCount) {
+                    [(NSMutableArray *)contents removeObjectsAtIndexes:drop];
+                    [filtered addObject:section];
+                }
+                continue;
+            }
         }
         if (hideShorts && (kind & YTKACEFeedKindShorts)) cut = @"shorts";
         else if (hideProducts && (kind & YTKACEFeedKindProducts)) cut = @"products";
@@ -3404,7 +3401,6 @@ static void YTKACESubsHeaderLayout(id receiver, SEL selector) {
 }
 
 // Voice search: the mic next to search in the top bar and in the search bar.
-static IMP OriginalRightButtonsLayout;
 static IMP OriginalSearchBarLayout;
 
 static BOOL YTKACEVoiceSearchHidden(void) {
@@ -3422,13 +3418,13 @@ static BOOL YTKACEIsVoiceButton(UIView *view) {
     return NO;
 }
 
-static void YTKACERightButtonsLayout(id receiver, SEL selector) {
-    if (YTKACEVoiceSearchHidden() && [receiver isKindOfClass:UIView.class]) {
-        for (UIView *button in ((UIView *)receiver).subviews) {
-            if (YTKACEIsVoiceButton(button)) button.hidden = YES;
-        }
+// Called from the top bar's own layout hook (SettingsEntry.mm): a second hook on the
+// same method is skipped by the installer, which had turned that one off.
+void YTKACEHideTopBarVoiceButton(UIView *buttons) {
+    if (!YTKACEVoiceSearchHidden() || ![buttons isKindOfClass:UIView.class]) return;
+    for (UIView *button in buttons.subviews) {
+        if (YTKACEIsVoiceButton(button)) button.hidden = YES;
     }
-    if (OriginalRightButtonsLayout != NULL) ((void (*)(id, SEL))OriginalRightButtonsLayout)(receiver, selector);
 }
 
 static IMP OriginalSearchViewLayout;
@@ -3442,6 +3438,10 @@ static void YTKACESearchViewLayout(id receiver, SEL selector) {
         UIView *mic = nil;
         for (UIView *child in row.subviews) {
             if (YTKACEIsVoiceButton(child)) mic = child;
+            // Newer versions wrap the mic and its round background in a small container.
+            for (UIView *inner in child.subviews) {
+                if (YTKACEIsVoiceButton(inner)) mic = child;
+            }
         }
         if (mic == nil) continue;
         mic.hidden = YES;
@@ -3821,8 +3821,6 @@ void YTKACEInstallContentVisibilityHooks(void) {
                               @"shouldHideSubHeader",
                               (IMP)YTKACEShouldHideSubheader,
                               &OriginalShouldHideSubheader);
-    YTKACEInstallInstanceHook(@"YTRightNavigationButtons", @"layoutSubviews",
-                              (IMP)YTKACERightButtonsLayout, &OriginalRightButtonsLayout);
     YTKACEInstallInstanceHook(@"YTSearchView", @"layoutSubviews",
                               (IMP)YTKACESearchViewLayout, &OriginalSearchViewLayout);
     YTKACEInstallInstanceHook(@"YTSearchBarView", @"layoutSubviews",

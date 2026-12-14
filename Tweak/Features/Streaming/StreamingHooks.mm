@@ -244,25 +244,15 @@ static IMP OriginalAVEligibleForHDR;
 static IMP OriginalAVAvailableHDRModes;
 
 static BOOL YTKACECallerIsYouTube(const void *address) {
-    static const void *mainBase;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        for (uint32_t index = 0; index < _dyld_image_count(); index++) {
-            const struct mach_header *header = _dyld_get_image_header(index);
-            if (header != NULL && header->filetype == MH_EXECUTE) {
-                mainBase = header;
-                break;
-            }
-        }
-    });
+    const struct mach_header *youtube = YTKACEYouTubeBinary();
     Dl_info info;
-    return address != NULL && mainBase != NULL &&
-        dladdr(address, &info) != 0 && info.dli_fbase == mainBase;
+    return address != NULL && youtube != NULL &&
+        dladdr(address, &info) != 0 && info.dli_fbase == youtube;
 }
 
 static BOOL YTKACEHDRSuppressed(const void *caller) {
-    return YTKACEFeatureEnabled(@"YTKACE.Preference.Playback.HDRDisabled") &&
-        YTKACECallerIsYouTube(caller);
+    if (!YTKACEFeatureEnabled(@"YTKACE.Preference.Playback.HDRDisabled")) return NO;
+    return YTKACECallerIsYouTube(caller);
 }
 
 static BOOL YTKACEAVEligibleForHDR(id receiver, SEL selector) {
@@ -318,15 +308,32 @@ static void YTKACESetUserSelectableFormats(id receiver,
                 @"YTVideoQualitySwitchRedesignedController");
             SEL initializer = NSSelectorFromString(
                 @"initWithServiceRegistryScope:parentResponder:");
-            id allocated = [controllerClass alloc];
-            if ([allocated respondsToSelector:initializer]) {
+            // YouTube's init now reads from the scope and throws on nil,
+            // freeing the object while unwinding, so only call it with a
+            // real scope from the responder chain.
+            id responder = YTKACEValue(receiver, @"parentResponder");
+            id scope = nil;
+            SEL scopeSelector = NSSelectorFromString(@"serviceRegistryScope");
+            SEL parentSelector = NSSelectorFromString(@"parentResponder");
+            for (id node = responder; node != nil && scope == nil;) {
+                if ([node respondsToSelector:scopeSelector]) {
+                    scope = ((id (*)(id, SEL))objc_msgSend)(node, scopeSelector);
+                }
+                node = [node respondsToSelector:parentSelector]
+                    ? ((id (*)(id, SEL))objc_msgSend)(node, parentSelector) : nil;
+            }
+            if (scope != nil && controllerClass != Nil &&
+                [controllerClass instancesRespondToSelector:initializer]) {
                 redesigned = ((id (*)(id, SEL, id, id))objc_msgSend)(
-                    allocated, initializer, nil, nil);
+                    [controllerClass alloc], initializer, scope, responder);
                 objc_setAssociatedObject(receiver,
                     YTKACERedesignedQualityControllerKey,
                     redesigned,
                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
+            YTKACEDebugLog(@"quality", @"classic menu scope=%@ controller=%d",
+                           scope != nil ? NSStringFromClass([scope class]) : @"none",
+                           redesigned != nil);
         }
         id video = YTKACEValue(receiver, @"_video");
         if (redesigned != nil && video != nil) {
